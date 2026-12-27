@@ -15,7 +15,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json() as { sourceIds?: unknown; token?: unknown; runId?: unknown };
     if (!Array.isArray(body.sourceIds)) throw new Error("sourceIds must be an array");
     sourceIds = [...new Set(body.sourceIds.filter((id): id is string => typeof id === "string" && isSourceId(id)))];
-    if (!sourceIds.length || sourceIds.length > sources.length) throw new Error("Select between 1 and 15 valid sources");
+    if (!sourceIds.length || sourceIds.length > sources.length) throw new Error(`Select between 1 and ${sources.length} valid sources`);
     if (body.token !== undefined && typeof body.token !== "string") throw new Error("token must be a string");
     token = typeof body.token === "string" && body.token.trim() ? body.token.trim() : undefined;
     if (token && token.length > 500) throw new Error("Token is unexpectedly long");
