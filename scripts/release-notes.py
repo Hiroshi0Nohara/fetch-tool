@@ -5,10 +5,9 @@ Every line comes from the archive's own manifest, so a published release cannot
 claim more than the run recorded.
 """
 import json
+import os
 import sys
 import zipfile
-
-import json, sys, zipfile
 
 zip_path, notes_path, sha, stamp, asset_mode = sys.argv[1:6]
 with zipfile.ZipFile(zip_path) as archive:
@@ -17,6 +16,8 @@ with zipfile.ZipFile(zip_path) as archive:
     unrecovered = archive.read("provenance/UNRECOVERED.md").decode("utf-8")
 
 run = manifest["run"]
+bundle = manifest.get("bundle", {})
+scope = bundle.get("scope", "unknown")
 sources = manifest["sources"]
 recovered = [s for s in sources if s["outcome"] == "recovered"]
 blocked = [s for s in sources if s["outcome"] != "recovered"]
@@ -24,9 +25,11 @@ blocked = [s for s in sources if s["outcome"] != "recovered"]
 lines = []
 lines.append("## Source Reliquary bundle")
 lines.append("")
-lines.append(f"Full-catalog recovery run `{run['id']}`, exported {stamp}.")
+lines.append(f"Recovery run `{run['id']}`, exported {stamp}.")
 lines.append("")
-lines.append(f"- Catalog sources: **{manifest['totals']['catalogSources']}** across **{manifest['totals']['tiers']} depth tiers**")
+lines.append(f"**Bundle scope: `{scope}`** — {bundle.get('includedSources', '?')} source(s) in scope, {bundle.get('excludedSources', '?')} catalogued source(s) deliberately excluded and therefore not reported as failures.")
+lines.append("")
+lines.append(f"- Sources in scope: **{manifest['totals']['catalogSources']}** of {manifest['totals'].get('catalogTotal', manifest['totals']['catalogSources'])} catalogued, across **{manifest['totals']['tiers']} depth tiers**")
 lines.append(f"- Recovered: **{run['recovered']}** · partial: **{run['partial']}** · blocked: **{run['blocked']}**")
 lines.append(f"- Files in archive: **{manifest['totals']['files']}** · payload bytes: **{manifest['totals']['recoveredBytes']}**")
 lines.append(f"- ZIP SHA-256: `{sha}` (a matching `.sha256` sidecar is published beside the ZIP)")
@@ -77,4 +80,10 @@ lines.append(tiers_md.strip())
 lines.append("")
 lines.append("</details>")
 lines.append("")
+extra_path = os.environ.get("NOTES_EXTRA")
+if extra_path and os.path.exists(extra_path):
+    lines.append("")
+    lines.append(open(extra_path, encoding="utf-8").read().strip())
+    lines.append("")
+
 open(notes_path, "w", encoding="utf-8").write("\n".join(lines))

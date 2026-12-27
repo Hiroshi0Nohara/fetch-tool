@@ -1,5 +1,13 @@
 export type SourceKind = "github" | "github-public" | "tor" | "zenodo" | "arxiv" | "eprint";
 export type SourceAccess = "public" | "authenticated";
+/**
+ * Bundle scopes. `primary` is the original fifteen-source request; `extended`
+ * is the deep-tier public-repository corpus added alongside it. A bundle states
+ * its scope in the manifest so a partial-fifteen ZIP is never mistaken for the
+ * whole catalog.
+ */
+export type SourceScope = "primary" | "extended";
+export type BundleScope = SourceScope | "all";
 export type SourceFamily = "Code" | "Tor" | "Evidence" | "Cryptography" | "Retrieval" | "Algorithms";
 
 export interface RepoSpec {
@@ -36,6 +44,8 @@ export interface SourceEntry {
   highLeverage?: boolean;
   /** Depth tier, 1 (mainstream) to 10 (actual-actual-advanced-hidden-niche). */
   tier: number;
+  /** Which bundle scope the entry belongs to. */
+  scope: SourceScope;
   /** Why the entry sits at that tier. Required: tiers are claims, not decoration. */
   tierNote: string;
   /** Present for public GitHub repositories recovered through the REST API. */
@@ -48,6 +58,7 @@ export const ZENODO_JOINED_SHA256 = "19221a2a6193d0f366243f4c8c67b18c428c653b0c6
 export const sources: SourceEntry[] = [
   {
     id: "onion-directory",
+    scope: "primary",
     tier: 10,
     tierNote: "The live private implementation is the only artifact that can settle line-by-line behaviour questions, and it is not publicly reconstructable from any indexed source.",
     identifier: "Hiroshi0Nohara/personal-files · main/onion-directory",
@@ -68,6 +79,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "tor-373",
+    scope: "primary",
     tier: 6,
     tierNote: "A draft proposal circulated through a merge request; search engines index the discussion, not the handshake fields that decide interoperability.",
     identifier: "Tor Proposal 373 · 449bdb58",
@@ -88,6 +100,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "tor-361",
+    scope: "primary",
     tier: 5,
     tierNote: "A formally published proposal whose operative content is the wire encoding table, which summaries routinely paraphrase incorrectly.",
     identifier: "Tor Proposal 361",
@@ -107,6 +120,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "zenodo-25393005",
+    scope: "primary",
     tier: 4,
     tierNote: "The record is indexed, but the usable content is pre-registered run artifacts that exist only as downloadable parts.",
     identifier: "Zenodo 25393005 · DOI 10.5281/zenodo.25393005",
@@ -127,6 +141,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "arxiv-2612-29563",
+    scope: "primary",
     tier: 9,
     tierNote: "A new certification construction whose meaning depends on RAP row layout and the stated Lean soundness scope; no tutorial layer exists.",
     identifier: "arXiv:2612.29563",
@@ -147,6 +162,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "arxiv-2612-39540",
+    scope: "primary",
     tier: 9,
     tierNote: "A malicious-sender-secure PSU construction where the security claim hinges on the simulation argument in the body, not the abstract.",
     identifier: "arXiv:2612.39540",
@@ -166,6 +182,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "arxiv-2612-40121",
+    scope: "primary",
     tier: 1,
     tierNote: "A plainly documented negative-result study that is easy to find and easy to summarise correctly.",
     identifier: "arXiv:2612.40121",
@@ -186,6 +203,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "arxiv-2612-38128",
+    scope: "primary",
     tier: 10,
     tierNote: "Negative disclosure claims over a private workflow graph: the contribution is a fixpoint certificate whose scope must be read from the paper and cannot be summarised without overstating it.",
     identifier: "arXiv:2612.38128",
@@ -205,6 +223,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "arxiv-2612-41375",
+    scope: "primary",
     tier: 4,
     tierNote: "An algorithms paper whose practical value is in plan-size bounds and a linked C11 implementation, i.e. artifacts rather than headline claims.",
     identifier: "arXiv:2612.41375",
@@ -225,6 +244,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "arxiv-2612-39186",
+    scope: "primary",
     tier: 3,
     tierNote: "The method name and headline number are indexed, while entropy gating and selective invocation live only in the body.",
     identifier: "arXiv:2612.39186",
@@ -245,6 +265,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "arxiv-2612-30435",
+    scope: "primary",
     tier: 2,
     tierNote: "Subfield-specific NLP content: findable with natural-logic vocabulary, opaque without it.",
     identifier: "arXiv:2612.30435",
@@ -265,6 +286,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "arxiv-2612-39255",
+    scope: "primary",
     tier: 2,
     tierNote: "Findable within multi-vector retrieval circles, and the corrected v2 conclusion is invisible to anyone reading v1 summaries.",
     identifier: "arXiv:2612.39255v2",
@@ -284,6 +306,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "eprint-2026-3179",
+    scope: "primary",
     tier: 8,
     tierNote: "The construction only becomes usable once hint-bank epochs, pool replacement and dummy-query behaviour are read from the paper together.",
     identifier: "IACR ePrint 2026/3179",
@@ -304,6 +327,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "eprint-2026-3160",
+    scope: "primary",
     tier: 8,
     tierNote: "Updatable anonymous credentials with DFA witness layout and a Dynark update optimisation: implementation-grade detail throughout.",
     identifier: "IACR ePrint 2026/3160",
@@ -323,6 +347,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "eprint-2026-3223",
+    scope: "primary",
     tier: 7,
     tierNote: "Post-quantum OPRF built from authenticated garbling; correctness depends on bucketing and leaky-AND parameters that summaries omit.",
     identifier: "IACR ePrint 2026/3223",
@@ -342,6 +367,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-torspec",
+    scope: "extended",
     identifier: "torproject/torspec · latest default-branch commit",
     title: "Tor specification corpus (tor-spec, rend-spec-v3, dir-spec, padding, guard, srv, cert, path)",
     authors: ["The Tor Project"],
@@ -372,6 +398,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-libsignal",
+    scope: "extended",
     identifier: "signalapp/libsignal · latest release",
     title: "libsignal — double-ratchet session, sender keys and protocol stores",
     authors: ["Signal Messenger"],
@@ -404,6 +431,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-circl",
+    scope: "extended",
     identifier: "cloudflare/circl · latest release",
     title: "CIRCL — OPRF (RFC 9497), HPKE (RFC 9180), X-Wing hybrid KEM and ML-DSA internals",
     authors: ["Cloudflare"],
@@ -438,6 +466,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-liboqs",
+    scope: "extended",
     identifier: "open-quantum-safe/liboqs · latest release",
     title: "liboqs — post-quantum KEM and signature provider layer",
     authors: ["Open Quantum Safe project"],
@@ -470,6 +499,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-kyber",
+    scope: "extended",
     identifier: "pq-crystals/kyber · default branch",
     title: "CRYSTALS-Kyber reference implementation (ML-KEM lineage)",
     authors: ["pq-crystals"],
@@ -501,6 +531,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-pqclean",
+    scope: "extended",
     identifier: "PQClean/PQClean · default branch",
     title: "PQClean — clean, portable post-quantum implementations",
     authors: ["PQClean contributors"],
@@ -534,6 +565,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-emp-tool",
+    scope: "extended",
     identifier: "emp-toolkit/emp-tool · latest release",
     title: "EMP toolkit — authenticated garbling primitives",
     authors: ["EMP Toolkit authors"],
@@ -565,6 +597,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-dpf",
+    scope: "extended",
     identifier: "google/distributed_point_functions · latest tag",
     title: "Distributed point functions and the PIR service built on them",
     authors: ["Google"],
@@ -599,6 +632,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-private-retrieval",
+    scope: "extended",
     identifier: "google/private-retrieval · default branch",
     title: "Private retrieval client bindings and PIR protocol surface",
     authors: ["Google"],
@@ -630,6 +664,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-mp-spdz",
+    scope: "extended",
     identifier: "data61/MP-SPDZ · latest release",
     title: "MP-SPDZ — multi-party computation protocol zoo",
     authors: ["Data61 / CSIRO"],
@@ -664,6 +699,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-iden3-circuits",
+    scope: "extended",
     identifier: "iden3/circuits · default branch",
     title: "iden3 circom circuits — identity, query and nullifier constructions",
     authors: ["iden3"],
@@ -695,6 +731,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-nova",
+    scope: "extended",
     identifier: "microsoft/Nova · default branch",
     title: "Nova — folding schemes for recursive SNARKs",
     authors: ["Microsoft Research"],
@@ -731,6 +768,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-spartan",
+    scope: "extended",
     identifier: "microsoft/Spartan · latest release",
     title: "Spartan — transparent zkSNARK without a trusted setup",
     authors: ["Microsoft Research"],
@@ -761,6 +799,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-arkworks-snark",
+    scope: "extended",
     identifier: "arkworks-rs/snark · latest release",
     title: "arkworks — zkSNARK construction library and R1CS relations",
     authors: ["arkworks contributors"],
@@ -792,6 +831,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-orchard",
+    scope: "extended",
     identifier: "zcash/orchard · default branch",
     title: "Orchard — halo2 shielded-value circuit and bundle format",
     authors: ["Zcash developers"],
@@ -824,6 +864,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-jasmin",
+    scope: "extended",
     identifier: "jasmin-lang/jasmin · latest release",
     title: "Jasmin — verified, constant-time assembly from a high-level language",
     authors: ["Jasmin authors"],
@@ -855,6 +896,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-fiat-crypto",
+    scope: "extended",
     identifier: "mit-plv/fiat-crypto · default branch",
     title: "fiat-crypto — proved-correct field arithmetic, plus the folklore of crypto defects",
     authors: ["MIT PLV"],
@@ -885,6 +927,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-graphrag",
+    scope: "extended",
     identifier: "microsoft/graphrag · latest release",
     title: "GraphRAG — production graph-based retrieval pipeline",
     authors: ["Microsoft Research"],
@@ -916,6 +959,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-colbert",
+    scope: "extended",
     identifier: "stanford-futuredata/ColBERT · latest release",
     title: "ColBERT — late-interaction multi-vector retrieval",
     authors: ["Stanford FutureData"],
@@ -947,6 +991,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-anserini",
+    scope: "extended",
     identifier: "castorini/anserini · default branch",
     title: "Anserini — Lucene-based IR toolkit with reproducible baselines",
     authors: ["Castorini / Johns Hopkins"],
@@ -978,6 +1023,7 @@ export const sources: SourceEntry[] = [
   },
   {
     id: "gh-pisa",
+    scope: "extended",
     identifier: "pisa-engine/pisa · latest release",
     title: "PISA — performant indexing and search engine internals",
     authors: ["PISA contributors"],
@@ -1021,15 +1067,34 @@ export const sourcesByTier = new Map<number, SourceEntry[]>(
   ]),
 );
 
+export const primarySourceIds = sources.filter((source) => source.scope === "primary").map((source) => source.id);
+export const extendedSourceIds = sources.filter((source) => source.scope === "extended").map((source) => source.id);
+
+export function scopeSources(scope: BundleScope): SourceEntry[] {
+  if (scope === "all") return sources;
+  return sources.filter((source) => source.scope === scope);
+}
+
+export function inBundleScope(source: SourceEntry, scope: BundleScope): boolean {
+  return scope === "all" || source.scope === scope;
+}
+
+export function parseBundleScope(value: string | null | undefined): BundleScope {
+  return value === "all" || value === "extended" || value === "primary" ? value : "primary";
+}
+
 export function isSourceId(value: string): boolean {
   return sourceById.has(value);
 }
 
-export function tierSummary(): { tier: number; total: number; publicAccess: number; ids: string[] }[] {
-  return Array.from(sourcesByTier.entries()).map(([tier, entries]) => ({
-    tier,
-    total: entries.length,
-    publicAccess: entries.filter((entry) => entry.access === "public").length,
-    ids: entries.map((entry) => entry.id),
-  }));
+export function tierSummary(scope: BundleScope = "all"): { tier: number; total: number; publicAccess: number; ids: string[] }[] {
+  return Array.from(sourcesByTier.entries()).map(([tier, allEntries]) => {
+    const entries = allEntries.filter((entry) => inBundleScope(entry, scope));
+    return {
+      tier,
+      total: entries.length,
+      publicAccess: entries.filter((entry) => entry.access === "public").length,
+      ids: entries.map((entry) => entry.id),
+    };
+  });
 }

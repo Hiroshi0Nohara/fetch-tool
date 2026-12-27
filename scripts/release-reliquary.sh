@@ -7,6 +7,7 @@
 #   scripts/release-reliquary.sh                 # export only
 #   scripts/release-reliquary.sh --publish       # export and create a GitHub release
 #   BASE_URL=... TAG=... scripts/release-reliquary.sh --publish
+#   SCOPE=primary|extended|all (default primary: the original fifteen sources)
 #
 # ASSET_MODE controls how the bundle reaches the release:
 #   upload (default) — attach the ZIP as a release asset (needs uploads.github.com)
@@ -20,6 +21,7 @@
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:3000}"
+SCOPE="${SCOPE:-primary}"
 REPO_SLUG="${REPO_SLUG:-Hiroshi0Nohara/fetch-tool}"
 OUT_DIR="${OUT_DIR:-releases}"
 ASSET_MODE="${ASSET_MODE:-upload}"
@@ -47,11 +49,11 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-echo "== running full catalog recovery (this performs live network retrieval) =="
+echo "== running recovery (scope: $SCOPE) — this performs live network retrieval =="
 curl -fsS -L --max-time 900 \
   -D "$work/headers.txt" \
   -o "$work/bundle.zip" \
-  "$BASE_URL/api/download"
+  "$BASE_URL/api/download?scope=$SCOPE"
 
 header_sha="$(grep -i '^x-archive-sha256:' "$work/headers.txt" | tr -d '\r' | awk '{print $2}' | tail -1)"
 file_sha="$(sha256sum "$work/bundle.zip" | awk '{print $1}')"
@@ -62,7 +64,7 @@ if [ -n "$header_sha" ] && [ "$header_sha" != "$file_sha" ]; then
   exit 1
 fi
 
-name="source-reliquary-${stamp}.zip"
+name="source-reliquary-${SCOPE}-${stamp}.zip"
 cp "$work/bundle.zip" "$OUT_DIR/$name"
 printf '%s  %s\n' "$file_sha" "$name" > "$OUT_DIR/$name.sha256"
 
@@ -76,6 +78,8 @@ with zipfile.ZipFile(path) as archive:
     names = archive.namelist()
 
 run = manifest["run"]
+bundle = manifest.get("bundle", {})
+print(f"scope={bundle.get('scope', 'unknown')}  included={bundle.get('includedSources')}  excluded={bundle.get('excludedSources')}")
 print(f"run {run['id']}  status={run['status']}  requested={run['requested']}")
 print(f"recovered={run['recovered']} partial={run['partial']} blocked={run['blocked']}")
 print(f"files={manifest['totals']['files']} bytes={manifest['totals']['recoveredBytes']}")

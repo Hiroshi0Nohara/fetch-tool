@@ -31,7 +31,7 @@ import {
 import { Hero, PipelineScene, Reveal } from "@/components/Scenes";
 import { SourceDrawer } from "@/components/SourceDrawer";
 import { IntakeDialog } from "@/components/IntakeDialog";
-import { sources, sourceById, type SourceEntry } from "@/lib/sources";
+import { parseBundleScope, scopeSources, sources, sourceById, type BundleScope, type SourceEntry } from "@/lib/sources";
 import { tiers, tierDefinition } from "@/lib/tiers";
 import type { SourceRecovery } from "@/lib/recovery";
 import type { WorkspaceItem, WorkspaceState } from "@/lib/workspace";
@@ -53,6 +53,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
   const [family, setFamily] = useState<FamilyFilter>("All");
   const [outcome, setOutcome] = useState("all");
   const [tier, setTier] = useState<number | "all">("all");
+  const [bundleScope, setBundleScope] = useState<BundleScope>("primary");
   const [tab, setTab] = useState<"ledger" | "files">("ledger");
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -71,18 +72,19 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem("source-reliquary-settings") ?? "{}") as { family?: FamilyFilter; tab?: "ledger" | "files"; outcome?: string; tier?: number | "all"; receipt?: ExportReceipt };
+      const saved = JSON.parse(localStorage.getItem("source-reliquary-settings") ?? "{}") as { family?: FamilyFilter; tab?: "ledger" | "files"; outcome?: string; tier?: number | "all"; bundleScope?: string; receipt?: ExportReceipt };
       if (saved.family && families.includes(saved.family)) setFamily(saved.family);
       if (saved.tab) setTab(saved.tab);
       if (saved.outcome) setOutcome(saved.outcome);
       if (saved.tier) setTier(saved.tier);
+      if (saved.bundleScope) setBundleScope(parseBundleScope(saved.bundleScope));
       if (saved.receipt) setReceipt(saved.receipt);
     } catch { /* Ignore malformed local preferences. */ }
     setSettingsLoaded(true);
   }, []);
   useEffect(() => {
-    if (settingsLoaded) localStorage.setItem("source-reliquary-settings", JSON.stringify({ family, tab, outcome, tier, receipt }));
-  }, [family, tab, outcome, tier, receipt, settingsLoaded]);
+    if (settingsLoaded) localStorage.setItem("source-reliquary-settings", JSON.stringify({ family, tab, outcome, tier, bundleScope, receipt }));
+  }, [family, tab, outcome, tier, bundleScope, receipt, settingsLoaded]);
 
   const refresh = useCallback(async (runId?: string) => {
     const response = await fetch(`/api/state${runId ? `?run=${runId}` : ""}`, { cache: "no-store" });
@@ -165,7 +167,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
     setExporting(true);
     notify("Packaging exact source bytes and provenance manifests…", "info");
     try {
-      const response = await fetch(`/api/archive?run=${workspace.run.id}`);
+      const response = await fetch(`/api/archive?run=${workspace.run.id}&scope=${bundleScope}`);
       if (!response.ok) {
         const body = await response.json().catch(() => ({ error: `HTTP ${response.status}` })) as { error?: string };
         throw new Error(body.error ?? "Archive generation failed");
@@ -175,7 +177,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `source-reliquary-${workspace.run.id.slice(0, 8)}.zip`;
+      link.download = `source-reliquary-${bundleScope}-${workspace.run.id.slice(0, 8)}.zip`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -186,7 +188,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), "error");
     } finally { setExporting(false); }
-  }, [workspace.run, notify]);
+  }, [workspace.run, bundleScope, notify]);
 
   const saveNote = useCallback(async (sourceId: string, note: string) => {
     const response = await fetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sourceId, note }) });
@@ -294,11 +296,16 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
                 <button className="button button-outline private-button" onClick={() => setIntakeOpen(true)}><KeyRound size={16} /> PRIVATE INTAKE</button>
               </div>
                 <div className="export-actions">
-                  <a className="button button-direct" href="/api/download"><FileArchive size={17} /> ONE-CLICK ZIP <ArrowDownToLine size={17} /></a>
-                  <button className="button button-export" disabled={exporting || !files.length || Boolean(activeRun)} onClick={exportZip}>{exporting ? <LoaderCircle className="spin" size={17} /> : <PackageCheck size={17} />}{exporting ? "PACKAGING…" : "EXPORT CURRENT RUN"}<ArrowDownToLine size={17} /></button>
+                  <div className="scope-switch" role="group" aria-label="Bundle scope">
+                    {([["primary", "PRIMARY 15"], ["extended", "EXTENDED"], ["all", "ALL"]] as const).map(([value, label]) => (
+                      <button key={value} className={bundleScope === value ? "active" : ""} onClick={() => setBundleScope(value)} title={value === "primary" ? "Only the original fifteen requested sources" : value === "extended" ? "Only the deep-tier public-repository corpus" : "Every catalogued source"}>{label}<span>{scopeSources(value).length}</span></button>
+                    ))}
+                  </div>
+                  <a className="button button-direct" href={`/api/download?scope=${bundleScope}`}><FileArchive size={17} /> ONE-CLICK ZIP <ArrowDownToLine size={17} /></a>
+                  <button className="button button-export" disabled={exporting || !files.length || Boolean(activeRun)} onClick={exportZip}>{exporting ? <LoaderCircle className="spin" size={17} /> : <PackageCheck size={17} />}{exporting ? "PACKAGING…" : `EXPORT ${bundleScope.toUpperCase()}`}<ArrowDownToLine size={17} /></button>
                 </div>
             </div>
-            <div className="download-note"><FileArchive size={16} /><p><b>ONE-CLICK ZIP</b> retrieves the public sources, packages them, and saves <code>source-reliquary.zip</code> directly through your browser. Keep the tab open while the request runs; no prior dashboard recovery is required.</p></div>
+            <div className="download-note"><FileArchive size={16} /><p><b>ONE-CLICK ZIP</b> runs a fresh recovery for the selected scope and saves <code>source-reliquary-{bundleScope}.zip</code> through your browser. <b>PRIMARY 15</b> is the original request: exactly fifteen sources, nothing else. Broader scopes add the deep-tier repository corpus and never replace the primary fifteen. Keep the tab open while the request runs.</p></div>
             <div className="filter-bar">
               <label className="search-field"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, author, mechanism, hash…" aria-label="Search source catalog" />{search && <button onClick={() => setSearch("")} aria-label="Clear search"><X size={15} /></button>}</label>
               <label className="outcome-filter"><Filter size={15} /><select value={outcome} onChange={(event) => setOutcome(event.target.value)} aria-label="Filter by outcome"><option value="all">All outcomes</option><option value="recovered">Mirrored</option><option value="partial">Partial</option><option value="blocked">Needs access</option><option value="unattempted">Not yet mirrored</option><option value="authenticated">Authenticated source</option></select></label>

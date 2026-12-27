@@ -40,7 +40,7 @@ export function Hero({
         </a>
         <div className="header-center"><span className="live-dot" /> PRIMARY SOURCE RECOVERY / 2026</div>
         <a className="header-export" href="/api/download">
-          {hasRun ? "DOWNLOAD FRESH ZIP" : "DOWNLOAD ZIP"}<ArrowDown size={15} />
+          {hasRun ? "FRESH PRIMARY 15 ZIP" : "PRIMARY 15 ZIP"}<ArrowDown size={15} />
         </a>
       </header>
 
@@ -58,7 +58,7 @@ export function Hero({
             <button className="button button-acid" onClick={onRecover} disabled={busy}>
               <ScanSearch size={18} />{busy ? "RECOVERY RUNNING" : "BEGIN FULL RECOVERY"}<ArrowRight size={18} />
             </button>
-            <a className="text-link direct-download" href="/api/download"><FileArchive size={16} /> DIRECT ZIP DOWNLOAD</a>
+            <a className="text-link direct-download" href="/api/download?scope=primary"><FileArchive size={16} /> DIRECT ZIP / PRIMARY 15</a>
             <a className="text-link" href="#workspace">OPEN THE LEDGER <ArrowDown size={16} /></a>
           </div>
         </motion.div>

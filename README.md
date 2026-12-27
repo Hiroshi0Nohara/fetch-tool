@@ -2,6 +2,36 @@
 
 `fetch-tool` is the repository name; the application is **Source Reliquary**. It is a Next.js workspace for retrieving a fixed catalog of 15 research and engineering sources, recording what actually arrived, and exporting the bytes with checksums and provenance. It is intentionally not an arbitrary-URL fetcher, a search engine, or a substitute-paper generator.
 
+## Bundle scopes: the primary fifteen first
+
+A bundle declares its scope, and the scope is enforced at export time, not just at
+request time — an extended run re-exported as `primary` cannot smuggle
+out-of-scope payloads into the ZIP.
+
+| Scope | Contents |
+| --- | --- |
+| `primary` (**default**) | Exactly the original fifteen requested sources. This is what "the fifteen it downloads" means, and nothing from the extended corpus is mixed in. |
+| `extended` | Only the deep-tier public-repository corpus. |
+| `all` | Every catalogued source. |
+
+`GET /api/download?scope=primary|extended|all`, `GET /api/archive?run=<id>&scope=…`,
+the scope switch beside the one-click ZIP button, and `SCOPE=…` for the release
+script all use the same resolution. Out-of-scope entries are excluded and are not
+reported as failures; the manifest records `bundle.scope`, `includedSources` and
+`excludedSources` so a partial bundle can never be mistaken for the whole catalog.
+
+## One-click install on current Windows
+
+`installer/windows/` contains a per-user, no-admin, no-service installer for
+current Windows 11 (26H2-class): double-click `Install-SourceReliquary.cmd`, or run
+`install.ps1 -DryRun` to see the exact URLs and paths first. It resolves current
+software at run time (newest Node.js LTS, newest portable PostgreSQL binaries,
+newest published release of this repository), initialises a private PostgreSQL
+cluster on port 55432, applies the schema, builds, starts the server, downloads
+the `primary` bundle, verifies its SHA-256 against the server's own receipt, and
+opens Explorer on the file. See `installer/windows/README.md` for options,
+troubleshooting and the security posture.
+
 ## The depth ladder
 
 The catalog is organised as a ten-tier ladder from **mainstream** to **actual-actual-advanced-hidden-niche**. A tier is a claim about how far a source sits from the well-trodden path — not about quality. Every entry carries a `tierNote` explaining its placement, the UI can filter by tier, and `provenance/TIERS.md` in every export restates the ladder and every placement.
@@ -100,10 +130,16 @@ Two environment details bite in practice:
 `scripts/release-reliquary.sh` performs the whole release path against a running instance: health check, full-catalog recovery, archive download, SHA-256 comparison against the server's `X-Archive-SHA256` receipt, a manifest summary, and optional GitHub release creation via `gh`.
 
 ```bash
-npm run release:reliquary            # write releases/source-reliquary-<stamp>.zip + .sha256
-npm run release:reliquary:publish    # additionally create or update the GitHub release
-BASE_URL=https://host TAG=reliquary-2026.12.27 npm run release:reliquary:publish
+npm run release:reliquary                      # primary fifteen, releases/source-reliquary-primary-<stamp>.zip
+SCOPE=extended npm run release:reliquary       # the deep-tier corpus instead
+SCOPE=all npm run release:reliquary            # everything
+npm run release:reliquary:publish              # additionally create or update the GitHub release
+ASSET_MODE=repo TAG=reliquary-2026.12.27.1 npm run release:reliquary:publish
 ```
+
+`SCOPE` defaults to `primary`. `ASSET_MODE=upload` attaches the ZIP as a release
+asset; `ASSET_MODE=repo` commits it under `releases/` and tags that commit, for
+hosts whose egress allows `github.com` but not `uploads.github.com`.
 
 The release notes are generated from the recorded run, including blocked sources and their diagnostics. A published bundle therefore doubles as a statement of what the recovering host could actually reach, not a claim of completeness.
 
