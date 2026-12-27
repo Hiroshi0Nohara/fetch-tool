@@ -177,19 +177,24 @@ function Resolve-PostgresBinaries {
       $candidates += "postgresql-$major.$patch-2-windows-x64-binaries.zip"
     }
   }
+  $attempts = 0
   foreach ($candidate in $candidates) {
+    $attempts++
     $url = "https://get.enterprisedb.com/postgresql/$candidate"
     try {
-      $response = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 30
+      $response = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 8
       if ($response.StatusCode -eq 200) {
         Write-Ok "PostgreSQL binaries: $candidate"
         return @{ Name = $candidate; Url = $url }
       }
     } catch {
-      # 404 is expected for versions that were never published; keep probing.
+      # 404 is expected for versions that were never published; keep probing,
+      # but stop after a bounded number of attempts so a filtered network does
+      # not turn this into a multi-minute hang.
     }
+    if ($attempts -ge 16) { break }
   }
-  throw 'Could not find a portable PostgreSQL release. Pass -DatabaseUrl to use an existing database instead.'
+  throw 'Could not find a portable PostgreSQL release from this network. Re-run with -PostgresPackage <exact file name> if your proxy only allows one version, or with -DatabaseUrl to use an existing PostgreSQL.'
 }
 
 function New-RandomPassword {
@@ -436,7 +441,14 @@ try {
   if ($SkipDatabase -and -not $connection) {
     throw 'SkipDatabase requires -DatabaseUrl pointing at an existing PostgreSQL database.'
   }
-  if (-not $connection) { $pg = Resolve-PostgresBinaries }
+  if (-not $connection) {
+    if ($DryRun -and -not $PostgresPackage) {
+      # A dry run must not spend its time probing a download host.
+      $pg = @{ Name = 'newest portable 18.x binaries (probed during a real run)'; Url = 'https://get.enterprisedb.com/postgresql/<resolved-at-install-time>' }
+    } else {
+      $pg = Resolve-PostgresBinaries
+    }
+  }
   $plannedConnection = if ($connection) { $connection } else { "postgresql://postgres:***@127.0.0.1:$DbPort/source_reliquary" }
 
   if ($DryRun) {
