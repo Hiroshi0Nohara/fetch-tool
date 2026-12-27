@@ -4,6 +4,7 @@ import {
   sourceById,
   TOR_373_COMMIT,
   ZENODO_JOINED_SHA256,
+  type RepoSpec,
   type SourceEntry,
 } from "@/lib/sources";
 
@@ -82,12 +83,26 @@ async function fetchBuffer(
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(url, {
-    headers,
-    redirect: "follow",
-    cache: "no-store",
-    signal: AbortSignal.timeout(60_000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers,
+      redirect: "follow",
+      cache: "no-store",
+      signal: AbortSignal.timeout(60_000),
+    });
+  } catch (error) {
+    // A transport failure is an environment fact, not a statement about the
+    // upstream document. Name the host and the underlying code so a blocked
+    // egress path cannot be mistaken for a missing or withdrawn source.
+    const host = (() => {
+      try { return new URL(url).host; } catch { return url; }
+    })();
+    const message = error instanceof Error ? error.message : String(error);
+    const cause = error instanceof Error ? (error.cause as { code?: string } | undefined) : undefined;
+    const code = cause?.code ? ` [${cause.code}]` : "";
+    throw new Error(`transport failure reaching ${host}${code}: ${message} — the document's existence is not disproven`);
+  }
   if (!response.ok) {
     const suffix = response.status === 404 && url.includes("github") && !token
       ? " (a private GitHub repository also returns 404 anonymously)"
@@ -420,6 +435,232 @@ async function recoverOnionDirectory(source: SourceEntry, token?: string): Promi
   return attempts.result(source);
 }
 
+const GITHUB_API = "https://api.github.com";
+
+interface GithubRepo {
+  default_branch: string;
+  pushed_at?: string;
+  archived?: boolean;
+  description?: string | null;
+  license?: { spdx_id?: string | null; name?: string | null } | null;
+}
+
+interface GithubRelease {
+  tag_name: string;
+  published_at?: string | null;
+  name?: string | null;
+}
+
+interface GithubCommit {
+  sha: string;
+  commit: { committer?: { date?: string }; author?: { date?: string } };
+}
+
+interface GithubTree {
+  truncated?: boolean;
+  tree: { path: string; type: string; size?: number; sha: string }[];
+}
+
+interface GithubBlob {
+  sha: string;
+  size: number;
+  encoding: string;
+  content: string;
+}
+
+interface GithubResponse<T> {
+  data: T;
+  remaining: number | null;
+}
+
+async function githubRequest<T>(path: string, token?: string): Promise<GithubResponse<T>> {
+  const headers: Record<string, string> = {
+    "User-Agent": USER_AGENT,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`${GITHUB_API}${path}`, {
+    headers,
+    cache: "no-store",
+    signal: AbortSignal.timeout(45_000),
+  });
+  const remainingHeader = response.headers.get("x-ratelimit-remaining");
+  const remaining = remainingHeader === null ? null : Number(remainingHeader);
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    const detail = body.slice(0, 200).replace(/\s+/g, " ");
+    throw new Error(`GitHub API ${response.status} for ${path}${detail ? ` (${detail})` : ""}`);
+  }
+  const data = await response.json() as T;
+  return { data, remaining };
+}
+
+/**
+ * Verifies that a downloaded payload is the exact Git object the API promised.
+ *
+ * A Git blob hash is SHA-1 over "blob <byteLength>\0" followed by the content.
+ * Checking it means a truncated body, a proxy rewrite or a challenge page fails
+ * loudly instead of entering the ledger as a plausible-looking file.
+ */
+function gitBlobHash(payload: Buffer): string {
+  return createHash("sha1").update(`blob ${payload.byteLength}\0`).update(payload).digest("hex");
+}
+
+function selectRepoFiles(files: GithubTree["tree"], spec: RepoSpec) {
+  const maxFiles = spec.maxFiles ?? 20;
+  const maxBytes = spec.maxBytes ?? 4 * 1024 * 1024;
+  const maxFileBytes = spec.maxFileBytes ?? 512 * 1024;
+  const patterns = spec.include.map((pattern) => new RegExp(pattern));
+  const sorted = files
+    .filter((file) => file.type === "blob" && typeof file.size === "number")
+    .sort((a, b) => a.path.localeCompare(b.path));
+  const chosen: GithubTree["tree"] = [];
+  const seen = new Set<string>();
+  let bytes = 0;
+  let skippedLarge = 0;
+  for (const pattern of patterns) {
+    for (const file of sorted) {
+      if (chosen.length >= maxFiles || bytes >= maxBytes) break;
+      if (seen.has(file.path) || !pattern.test(file.path)) continue;
+      const size = file.size ?? 0;
+      if (size > maxFileBytes) { skippedLarge += 1; continue; }
+      if (bytes + size > maxBytes) continue;
+      seen.add(file.path);
+      chosen.push(file);
+      bytes += size;
+    }
+  }
+  return { chosen, bytes, skippedLarge };
+}
+
+async function recoverGithubPublic(source: SourceEntry, token?: string): Promise<SourceRecovery> {
+  const attempts = new Attempts(source.id);
+  const spec = source.repo;
+  if (!spec) {
+    attempts.requiredFailures.push("Catalog entry has no repository specification");
+    return attempts.result(source);
+  }
+
+  let repoInfo: GithubRepo;
+  try {
+    repoInfo = (await githubRequest<GithubRepo>(`/repos/${spec.owner}/${spec.repo}`, token)).data;
+  } catch (error) {
+    attempts.requiredFailures.push(`repository metadata: ${error instanceof Error ? error.message : String(error)}`);
+    return attempts.result(source);
+  }
+
+  let release: GithubRelease | null = null;
+  try {
+    release = (await githubRequest<GithubRelease>(`/repos/${spec.owner}/${spec.repo}/releases/latest`, token)).data;
+  } catch {
+    // Most repositories do not publish releases; the default branch head is the
+    // fallback and the manifest records that the pin is a commit, not a tag.
+  }
+
+  const ref = release?.tag_name ?? repoInfo.default_branch;
+  let commit: GithubCommit;
+  try {
+    commit = (await githubRequest<GithubCommit>(`/repos/${spec.owner}/${spec.repo}/commits/${encodeURIComponent(ref)}`, token)).data;
+  } catch (error) {
+    attempts.requiredFailures.push(`commit resolution for ${ref}: ${error instanceof Error ? error.message : String(error)}`);
+    return attempts.result(source);
+  }
+
+  let tree: GithubTree;
+  let rateRemaining: number | null = null;
+  try {
+    const treeResponse = await githubRequest<GithubTree>(`/repos/${spec.owner}/${spec.repo}/git/trees/${commit.sha}?recursive=1`, token);
+    tree = treeResponse.data;
+    rateRemaining = treeResponse.remaining;
+  } catch (error) {
+    attempts.requiredFailures.push(`tree listing: ${error instanceof Error ? error.message : String(error)}`);
+    return attempts.result(source);
+  }
+
+  const { chosen, bytes, skippedLarge } = selectRepoFiles(tree.tree, spec);
+  if (!chosen.length) {
+    attempts.requiredFailures.push(`No path in ${spec.owner}/${spec.repo} matched the catalog selectors`);
+    return attempts.result(source);
+  }
+
+  const licenseSpdx = repoInfo.license?.spdx_id ?? spec.license ?? "unspecified";
+  const pinnedAt = commit.commit.committer?.date ?? commit.commit.author?.date ?? null;
+  const pinKind = release ? "release-tag" : "default-branch-head";
+
+  for (const file of chosen) {
+    try {
+      const blob = (await githubRequest<GithubBlob>(`/repos/${spec.owner}/${spec.repo}/git/blobs/${file.sha}`, token)).data;
+      if (blob.encoding !== "base64") throw new Error(`Unexpected blob encoding ${blob.encoding}`);
+      const payload = Buffer.from(blob.content, "base64");
+      const actualGitHash = gitBlobHash(payload);
+      if (actualGitHash !== blob.sha) {
+        attempts.requiredFailures.push(`${file.path}: Git object hash mismatch (${actualGitHash} vs ${blob.sha})`);
+        continue;
+      }
+      attempts.artifacts.push(makeArtifact(
+        source.id,
+        file.path,
+        `https://github.com/${spec.owner}/${spec.repo}/blob/${commit.sha}/${file.path}`,
+        "text/plain",
+        payload,
+        {
+          repository: `${spec.owner}/${spec.repo}`,
+          pinKind,
+          pin: ref,
+          commit: commit.sha,
+          committedAt: pinnedAt,
+          gitBlobSha1: blob.sha,
+          gitBlobVerified: true,
+          license: licenseSpdx,
+        },
+      ));
+    } catch (error) {
+      attempts.optionalFailures.push(`${file.path}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  const receipt = {
+    format: "source-reliquary/github-pin/v1",
+    repository: `${spec.owner}/${spec.repo}`,
+    primaryUrl: source.primaryUrl,
+    pinKind,
+    pin: ref,
+    releaseName: release?.name ?? null,
+    releasePublishedAt: release?.published_at ?? null,
+    commit: commit.sha,
+    committedAt: pinnedAt,
+    defaultBranch: repoInfo.default_branch,
+    pushedAt: repoInfo.pushed_at ?? null,
+    archived: repoInfo.archived ?? null,
+    license: licenseSpdx,
+    licenseName: repoInfo.license?.name ?? null,
+    description: repoInfo.description ?? null,
+    treeTruncated: tree.truncated ?? false,
+    selectedFiles: chosen.map((file) => ({ path: file.path, bytes: file.size ?? 0, gitBlobSha1: file.sha })),
+    selectedBytes: bytes,
+    skippedForSize: skippedLarge,
+    selectorPatterns: spec.include,
+    budget: { maxFiles: spec.maxFiles ?? 20, maxBytes: spec.maxBytes ?? 4 * 1024 * 1024, maxFileBytes: spec.maxFileBytes ?? 512 * 1024 },
+    rateLimitRemaining: rateRemaining,
+    resolvedAt: new Date().toISOString(),
+    interpretation: "gitBlobVerified means the received bytes reproduce the Git object hash GitHub advertised, so the pin is self-checking. It is not a claim that the code is correct, audited or safe to execute.",
+  };
+  attempts.artifacts.push(makeArtifact(
+    source.id,
+    "pin-receipt.json",
+    `${GITHUB_API}/repos/${spec.owner}/${spec.repo}`,
+    "application/json",
+    Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`, "utf8"),
+    { derived: true, describes: `${spec.owner}/${spec.repo}@${commit.sha}` },
+  ));
+
+  attempts.notes.push(
+    `${chosen.length} file${chosen.length === 1 ? "" : "s"} pinned to ${spec.owner}/${spec.repo}@${commit.sha.slice(0, 12)} (${release ? `release ${ref}` : `branch ${ref} head`}); every blob matched its Git object hash`,
+  );
+  return attempts.result(source);
+}
+
 export async function recoverOne(sourceId: string, token?: string): Promise<SourceRecovery> {
   const source = sourceById.get(sourceId);
   if (!source) throw new Error(`Unknown source: ${sourceId}`);
@@ -428,6 +669,7 @@ export async function recoverOne(sourceId: string, token?: string): Promise<Sour
     if (source.kind === "eprint") return await recoverEprint(source);
     if (source.kind === "tor") return await recoverTor(source);
     if (source.kind === "zenodo") return await recoverZenodo(source);
+    if (source.kind === "github-public") return await recoverGithubPublic(source, token);
     return await recoverOnionDirectory(source, token);
   } catch (error) {
     return {

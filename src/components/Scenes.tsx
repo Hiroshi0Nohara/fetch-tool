@@ -3,6 +3,8 @@
 import { useRef, type ReactNode } from "react";
 import { motion, useReducedMotion, useScroll, useTransform, type MotionValue } from "motion/react";
 import { ArrowDown, ArrowRight, Check, FileArchive, Fingerprint, Package, ScanSearch, ShieldCheck } from "lucide-react";
+import { sources } from "@/lib/sources";
+import { tiers } from "@/lib/tiers";
 
 export function Hero({
   onRecover,
@@ -44,7 +46,7 @@ export function Hero({
 
       <motion.div className="hero-copy" style={{ y: titleY, scale: titleScale }}>
         <motion.p className="eyebrow hero-enter" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.65, delay: 0.15 }}>
-          15 ARTIFACTS <span>/</span> 11 PAPERS <span>/</span> 1 PRIVATE TREE
+          {sources.length} ARTIFACTS <span>/</span> {sources.filter((source) => source.kind === "arxiv" || source.kind === "eprint").length} PAPERS <span>/</span> {sources.filter((source) => source.kind === "github-public").length} PINNED TREES <span>/</span> {tiers.length} TIERS
         </motion.p>
         <h1 id="hero-title" className="hero-title" aria-label="Every lead accounted for">
           <span className="title-mask"><motion.span initial={{ y: "110%" }} animate={{ y: 0 }} transition={{ duration: 0.9, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}>EVERY LEAD.</motion.span></span>
@@ -71,7 +73,7 @@ export function Hero({
         </motion.div>
         <motion.div className="document-sheet sheet-front" initial={{ opacity: 0, y: 100, rotate: 8 }} animate={{ opacity: 1, y: 0, rotate: 2 }} transition={{ duration: 1, delay: 0.65 }}>
           <div className="sheet-top"><Fingerprint size={20} /><span>RECOVERY MANIFEST</span></div>
-          <strong>{String(recovered).padStart(2, "0")}<small>/15</small></strong>
+          <strong>{String(recovered).padStart(2, "0")}<small>/{sources.length}</small></strong>
           <div className="sheet-rule" />
           <p>PRIMARY SOURCES<br />RECOVERED</p>
           <div className="sheet-meta"><span>{fileCount} FILES</span><span>SHA—256</span></div>

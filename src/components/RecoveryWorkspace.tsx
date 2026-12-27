@@ -32,6 +32,7 @@ import { Hero, PipelineScene, Reveal } from "@/components/Scenes";
 import { SourceDrawer } from "@/components/SourceDrawer";
 import { IntakeDialog } from "@/components/IntakeDialog";
 import { sources, sourceById, type SourceEntry } from "@/lib/sources";
+import { tiers, tierDefinition } from "@/lib/tiers";
 import type { SourceRecovery } from "@/lib/recovery";
 import type { WorkspaceItem, WorkspaceState } from "@/lib/workspace";
 import { formatBytes, shortHash, statusLabel } from "@/lib/format";
@@ -51,6 +52,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
   const [search, setSearch] = useState("");
   const [family, setFamily] = useState<FamilyFilter>("All");
   const [outcome, setOutcome] = useState("all");
+  const [tier, setTier] = useState<number | "all">("all");
   const [tab, setTab] = useState<"ledger" | "files">("ledger");
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -69,17 +71,18 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem("source-reliquary-settings") ?? "{}") as { family?: FamilyFilter; tab?: "ledger" | "files"; outcome?: string; receipt?: ExportReceipt };
+      const saved = JSON.parse(localStorage.getItem("source-reliquary-settings") ?? "{}") as { family?: FamilyFilter; tab?: "ledger" | "files"; outcome?: string; tier?: number | "all"; receipt?: ExportReceipt };
       if (saved.family && families.includes(saved.family)) setFamily(saved.family);
       if (saved.tab) setTab(saved.tab);
       if (saved.outcome) setOutcome(saved.outcome);
+      if (saved.tier) setTier(saved.tier);
       if (saved.receipt) setReceipt(saved.receipt);
     } catch { /* Ignore malformed local preferences. */ }
     setSettingsLoaded(true);
   }, []);
   useEffect(() => {
-    if (settingsLoaded) localStorage.setItem("source-reliquary-settings", JSON.stringify({ family, tab, outcome, receipt }));
-  }, [family, tab, outcome, receipt, settingsLoaded]);
+    if (settingsLoaded) localStorage.setItem("source-reliquary-settings", JSON.stringify({ family, tab, outcome, tier, receipt }));
+  }, [family, tab, outcome, tier, receipt, settingsLoaded]);
 
   const refresh = useCallback(async (runId?: string) => {
     const response = await fetch(`/api/state${runId ? `?run=${runId}` : ""}`, { cache: "no-store" });
@@ -230,13 +233,14 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
     const haystack = `${source.identifier} ${source.title} ${source.authors.join(" ")} ${source.tags.join(" ")}`.toLowerCase();
     if (search && !haystack.includes(search.toLowerCase())) return false;
     if (family !== "All" && source.family !== family) return false;
+    if (tier !== "all" && source.tier !== tier) return false;
     if (outcome === "unattempted" && item) return false;
     if (["recovered", "partial", "blocked"].includes(outcome) && item?.status !== outcome) return false;
     if (outcome === "authenticated" && source.access !== "authenticated") return false;
     return true;
   // getItem intentionally derives from the current run maps.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [search, family, outcome, currentItems]);
+  }), [search, family, outcome, tier, currentItems]);
 
   const filteredFiles = files.filter((file) => {
     if (!search) return true;
@@ -262,7 +266,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
 
         <section id="workspace" className="workspace-section">
           <Reveal className="workspace-heading">
-            <div><p className="eyebrow dark">THE RECOVERY LEDGER / LIVE STATE</p><h2>Fifteen sources.<br /><em>Nothing hand-waved.</em></h2></div>
+            <div><p className="eyebrow dark">THE RECOVERY LEDGER / LIVE STATE</p><h2>{sources.length} sources, ten tiers.<br /><em>Nothing hand-waved.</em></h2></div>
             <p>“Located” means a real primary endpoint was identified. “Mirrored” means its bytes were fetched, validated, hashed, and saved. Only mirrored payloads enter the source bundle.</p>
           </Reveal>
 
@@ -276,7 +280,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
           </AnimatePresence>
 
           <Reveal className="metrics-grid">
-            <article><span>01 / MIRRORED</span><strong>{String(recovered).padStart(2, "0")}<small>/15</small></strong><p>{partial} partial · {blocked} needs access</p></article>
+            <article><span>01 / MIRRORED</span><strong>{String(recovered).padStart(2, "0")}<small>/{sources.length}</small></strong><p>{partial} partial · {blocked} needs access</p></article>
             <article><span>02 / PAYLOAD FILES</span><strong>{String(files.length).padStart(2, "0")}</strong><p>Exact source and metadata files</p></article>
             <article><span>03 / RECOVERED DATA</span><strong>{formatBytes(mirroredBytes)}</strong><p>Stored in PostgreSQL bytea fields</p></article>
             <article className="metric-integrity"><span>04 / INTEGRITY MODEL</span><strong>SHA<small>—256</small></strong><p><ShieldCheck size={15} /> Per-file provenance ledger</p></article>
@@ -286,7 +290,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
             <div className="console-topbar">
               <div className="selection-controls">
                 <button className="button button-dark" disabled={Boolean(activeRun) || !selected.size} onClick={() => recover([...selected])}>{activeRun ? <LoaderCircle className="spin" size={16} /> : <RotateCcw size={16} />}{activeRun ? "RUNNING" : `RECOVER SELECTED / ${selected.size}`}</button>
-                <button className="button button-outline" disabled={Boolean(activeRun)} onClick={() => recover(sources.filter((source) => source.access === "public").map((source) => source.id))}>PUBLIC CORPUS / 14</button>
+                <button className="button button-outline" disabled={Boolean(activeRun)} onClick={() => recover(sources.filter((source) => source.access === "public").map((source) => source.id))}>PUBLIC CORPUS / {sources.filter((source) => source.access === "public").length}</button>
                 <button className="button button-outline private-button" onClick={() => setIntakeOpen(true)}><KeyRound size={16} /> PRIVATE INTAKE</button>
               </div>
                 <div className="export-actions">
@@ -301,6 +305,15 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
               <div className="view-switch"><button className={tab === "ledger" ? "active" : ""} onClick={() => setTab("ledger")}><List size={15} /> LEDGER</button><button className={tab === "files" ? "active" : ""} onClick={() => setTab("files")}><Files size={15} /> FILES / {files.length}</button></div>
             </div>
             <div className="family-filters">{families.map((item) => <button key={item} className={family === item ? "active" : ""} onClick={() => setFamily(item)}>{item}<span>{item === "All" ? sources.length : sources.filter((source) => source.family === item).length}</span></button>)}</div>
+            <div className="tier-filters" role="group" aria-label="Filter by depth tier">
+              <span className="tier-filters-label">DEPTH LADDER</span>
+              <button className={tier === "all" ? "active" : ""} onClick={() => setTier("all")}>ALL<span>{sources.length}</span></button>
+              {tiers.map((definition) => {
+                const count = sources.filter((source) => source.tier === definition.id).length;
+                return <button key={definition.id} className={tier === definition.id ? "active" : ""} onClick={() => setTier(definition.id)} title={`Tier ${definition.id} — ${definition.name}: ${definition.retrievalProfile}`}>T{definition.id}<span>{count}</span></button>;
+              })}
+            </div>
+            {tier !== "all" && <p className="tier-note"><b>TIER {tier} / {tierDefinition(tier).name}</b> {tierDefinition(tier).prerequisite} · {tierDefinition(tier).retrievalProfile}</p>}
 
             <AnimatePresence mode="wait" initial={false}>
               {tab === "ledger" ? <motion.div key="ledger" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.2 }}>
@@ -312,14 +325,14 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
                     const status = activeRun?.ids.includes(source.id) && !liveItems[source.id] ? "running" : item?.status;
                     return <motion.article layout className="source-row" key={source.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index * 0.025, 0.3) }}>
                       <button className="row-check" onClick={() => toggleSource(source.id)} aria-label={`${selected.has(source.id) ? "Deselect" : "Select"} ${source.identifier}`}><span className={`checkbox ${selected.has(source.id) ? "checked" : ""}`}>{selected.has(source.id) && <Check size={12} />}</span></button>
-                      <button className="source-name" onClick={() => openSource(source)}><span className="source-id">{source.identifier}{source.highLeverage && <b>HIGH LEVERAGE</b>}</span><strong>{source.title}</strong><small>{source.authors.slice(0, 3).join(" · ")}{source.authors.length > 3 ? ` +${source.authors.length - 3}` : ""}</small></button>
+                      <button className="source-name" onClick={() => openSource(source)}><span className="source-id"><b className="tier-badge" title={`Tier ${source.tier} — ${tierDefinition(source.tier).name}: ${source.tierNote}`}>T{source.tier}</b>{source.identifier}{source.highLeverage && <b>HIGH LEVERAGE</b>}</span><strong>{source.title}</strong><small>{source.authors.slice(0, 3).join(" · ")}{source.authors.length > 3 ? ` +${source.authors.length - 3}` : ""}</small></button>
                       <div className="source-class"><span>{source.family}</span><small>{source.kind.toUpperCase()} / {source.version}</small></div>
                       <div className={`source-outcome outcome-${status ?? "located"}`}>{status === "running" ? <LoaderCircle className="spin" size={14} /> : source.access === "authenticated" && !item ? <LockKeyhole size={14} /> : item?.status === "recovered" ? <CheckCircle2 size={14} /> : <CircleDashed size={14} />}<span>{statusLabel(status)}</span><small>{item ? `${item.artifactCount} artifacts` : source.access === "public" ? "Endpoint resolved" : "Token or upload"}</small></div>
                       <div className="source-files"><b>{sourceFiles.length || item?.artifactCount || 0}</b><span>{formatBytes(sourceFiles.reduce((sum, file) => sum + file.byteSize, 0) || item?.byteSize || 0)}</span></div>
                       <button className="row-open" onClick={() => openSource(source)} aria-label={`Inspect ${source.identifier}`}><ChevronRight size={19} /></button>
                     </motion.article>;
                   })}
-                  {!filteredSources.length && <div className="empty-state"><FolderSearch size={32} /><h3>No sources match these filters.</h3><button onClick={() => { setSearch(""); setFamily("All"); setOutcome("all"); }}>RESET FILTERS</button></div>}
+                  {!filteredSources.length && <div className="empty-state"><FolderSearch size={32} /><h3>No sources match these filters.</h3><button onClick={() => { setSearch(""); setFamily("All"); setOutcome("all"); setTier("all"); }}>RESET FILTERS</button></div>}
                 </div>
               </motion.div> : <motion.div key="files" className="files-view" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}>
                 {filteredFiles.map((file) => {
@@ -334,7 +347,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
           <Reveal className="export-manifest">
             <div className="export-manifest-icon"><FileArchive size={50} strokeWidth={1} /></div>
             <div><p className="eyebrow dark">THE DELIVERABLE</p><h3>One ZIP. Every byte explained.</h3><p>Primary payloads sit beside a machine-readable manifest, per-file SHA-256 sums, unresolved-source diagnostics, and your engineering notes. The archive never inflates a snippet into a recovered paper.</p></div>
-            <div className="manifest-contents"><span><Check size={14} /> sources/</span><span><Check size={14} /> provenance/manifest.json</span><span><Check size={14} /> provenance/SHA256SUMS.txt</span><span><Check size={14} /> provenance/UNRECOVERED.md</span><span><Check size={14} /> provenance/ENGINEERING-NOTES.md</span></div>
+            <div className="manifest-contents"><span><Check size={14} /> sources/</span><span><Check size={14} /> provenance/manifest.json</span><span><Check size={14} /> provenance/SHA256SUMS.txt</span><span><Check size={14} /> provenance/UNRECOVERED.md</span><span><Check size={14} /> provenance/TIERS.md</span><span><Check size={14} /> provenance/ATTRIBUTION.md</span><span><Check size={14} /> provenance/ENGINEERING-NOTES.md</span></div>
             <div className="export-receipt">{receipt ? <><span>LAST EXPORT / {new Date(receipt.at).toLocaleString()}</span><b>{formatBytes(receipt.bytes)}</b><button onClick={() => copy(receipt.hash, "Archive SHA-256 copied")}><code>{shortHash(receipt.hash)}</code><Clipboard size={14} /></button></> : <><span>EXPORT RECEIPT</span><b>Not yet packaged</b><p>The ZIP container hash appears here after a real download.</p></>}<button className="button button-acid" disabled={exporting || !files.length || Boolean(activeRun)} onClick={exportZip}>{exporting ? "BUILDING ARCHIVE" : "DOWNLOAD COMPLETE BUNDLE"}<ArrowRight size={17} /></button></div>
           </Reveal>
         </section>
@@ -349,7 +362,7 @@ export function RecoveryWorkspace({ initialState }: { initialState: WorkspaceSta
           </div>
         </section>
 
-        <footer className="site-footer"><div className="brand footer-brand"><span className="brand-mark">SR</span><span>SOURCE<br />RELIQUARY</span></div><p>15 requested artifacts · 14 public recovery paths · 1 authenticated completion path<br />Primary bytes, durable provenance, and honest unresolved states.</p><a href="#top">RETURN TO TOP <ArrowRight size={15} /></a></footer>
+        <footer className="site-footer"><div className="brand footer-brand"><span className="brand-mark">SR</span><span>SOURCE<br />RELIQUARY</span></div><p>{sources.length} catalogued artifacts · {sources.filter((source) => source.access === "public").length} public recovery paths · {sources.filter((source) => source.access === "authenticated").length} authenticated completion path · {tiers.length} depth tiers<br />Primary bytes, durable provenance, and honest unresolved states.</p><a href="#top">RETURN TO TOP <ArrowRight size={15} /></a></footer>
 
         <AnimatePresence>{drawerSource && <SourceDrawer key={drawerSource.id} source={drawerSource} item={getItem(drawerSource.id)} artifacts={files.filter((file) => file.sourceId === drawerSource.id)} note={workspace.notes[drawerSource.id] ?? ""} busy={Boolean(activeRun)} onClose={() => setDrawerId(null)} onRecover={(id) => recover([id])} onSaveNote={saveNote} onOpenIntake={() => setIntakeOpen(true)} onCopy={copy} />}</AnimatePresence>
         <AnimatePresence>{intakeOpen && <IntakeDialog busy={Boolean(activeRun)} uploadBusy={uploadBusy} onClose={() => setIntakeOpen(false)} onRecover={(token) => recover(["onion-directory"], token)} onUpload={upload} />}</AnimatePresence>

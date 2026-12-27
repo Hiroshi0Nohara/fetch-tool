@@ -6,7 +6,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "release:reliquary": "bash scripts/release-reliquary.sh",
+    "release:reliquary:publish": "bash scripts/release-reliquary.sh --publish"
   },
   "dependencies": {
     "dotenv": "17.3.1",

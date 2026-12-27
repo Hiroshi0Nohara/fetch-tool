@@ -438,3 +438,14 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+
+/* Depth ladder: tier filter row and per-row tier badge. */
+.tier-filters { display: flex; overflow-x: auto; align-items: center; gap: 6px; padding: 10px 17px; border-bottom: 1px solid var(--line); background: #eef0e5; }
+.tier-filters-label { flex: 0 0 auto; margin-right: 6px; color: #697261; font: 600 8px var(--mono); letter-spacing: .12em; }
+.tier-filters button { flex: 0 0 auto; border: 1px solid var(--line); background: transparent; padding: 7px 9px; display: flex; gap: 6px; align-items: center; font: 600 9px var(--mono); }
+.tier-filters button span { color: #818a79; }
+.tier-filters button.active { background: var(--ink); border-color: var(--ink); color: var(--acid); }
+.tier-filters button.active span { color: var(--acid); }
+.tier-note { padding: 10px 17px; border-bottom: 1px solid var(--line); background: #e6e9d8; color: #545e4b; font: 500 10px/1.6 var(--mono); }
+.tier-note b { color: var(--ink); margin-right: 6px; letter-spacing: .08em; }
+.source-id .tier-badge { background: var(--ink); color: var(--acid); padding: 4px 6px; font-size: 7px; letter-spacing: .07em; }
